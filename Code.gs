@@ -64,6 +64,7 @@ function all_(codes) {
   var hit = cache.get(key);
   if (hit) return JSON.parse(hit);
 
+  if (codes.length) { var sp = PropertiesService.getScriptProperties(); if (sp.getProperty('watch') !== codes.join(',')) sp.setProperty('watch', codes.join(',')); }   // 연속 순매수 알림용
   var reqs = [];
   MARKETS.forEach(function (m) {
     reqs.push(req_('https://polling.finance.naver.com/api/realtime/domestic/index/' + m.code));
@@ -124,7 +125,9 @@ function kst_() {
 
 function recordFlow() {
   var now = kst_();
-  if (now.dow === 0 || now.dow === 6 || now.t < '09:00' || now.t > '15:35') return;
+  if (now.dow === 0 || now.dow === 6 || now.t < '09:00' || now.t > '16:30') return;
+  if (now.t >= '15:31') { try { streakWatch_(now); } catch (e) { Logger.log('streakWatch 오류 ' + e); } }
+  if (now.t > '15:35') return;
   var t = now.t > '15:30' ? '15:30' : now.t;
   var props = PropertiesService.getScriptProperties();
   var res = UrlFetchApp.fetchAll(MARKETS.map(function (m) {
@@ -151,6 +154,32 @@ function recordFlow() {
   // 지난 날짜 정리
   var all = props.getKeys();
   all.forEach(function (k) { if ((k.indexOf('i:') === 0 && k.split(':')[2] !== now.date) || (k.indexOf('h:') === 0 && k.split(':')[1] !== now.date)) props.deleteProperty(k); });
+}
+
+/* ---------- 관심종목 연속 순매수 알림 (장 마감 뒤 하루 한 번) ----------
+ * 앱이 마지막으로 본 관심종목(속성 watch)에서 외국인·기관이 오늘로 STREAK_N 거래일째 연속 순매수가 되면 휴대폰 알림.
+ * 이미 4일째·5일째인 종목은 다시 알리지 않는다(새로 N일째가 된 날만). 네이버 일별 자료가 오늘 것으로 바뀔 때까지 16:30까지 1분마다 다시 확인. */
+var STREAK_N = 3;
+function streakWatch_(now) {
+  var props = PropertiesService.getScriptProperties();
+  var codes = (props.getProperty('watch') || '').split(',').filter(String);
+  if (!codes.length || props.getProperty('streakPush') === now.date) return;
+  var res = UrlFetchApp.fetchAll(codes.map(function (c) { return req_('https://m.stock.naver.com/api/stock/' + c + '/trend?pageSize=10'); })
+    .concat([req_('https://polling.finance.naver.com/api/realtime/domestic/stock/' + codes.join(','))])).map(parse_);
+  var lines = [], rt = res[codes.length];
+  for (var k = 0; k < codes.length; k++) {
+    var tr = pickTrend(res[k]);
+    if (!tr.length || tr[0].date !== now.date) { if (now.t < '16:30') return; else continue; }   // 오늘 자료가 아직이면 다음 분에
+    var q = pickQuoteByCode(rt, codes[k]) || {}, name = q.name || codes[k];
+    [['foreign', '외국인'], ['organ', '기관']].forEach(function (w) {
+      var n = 0, amt = 0;
+      while (n < tr.length && tr[n][w[0]] > 0) { amt += tr[n][w[0]] * (tr[n].close || 0) / 1e8; n++; }
+      if (n === STREAK_N) lines.push(name + ' ' + w[1] + ' ' + n + '일 연속 순매수 (' + eok_(amt) + ' 추정)');
+    });
+  }
+  props.setProperty('streakPush', now.date);
+  if (lines.length) pushTo_(function () { return true; }, '📈 관심종목 연속 순매수', lines.join('\n'));
+  Logger.log('연속 순매수: ' + (lines.join(' / ') || '없음'));
 }
 
 /* ---------- 사이드카·서킷브레이커 알림 (recordFlow 가 1분마다 부른다) ----------

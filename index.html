@@ -17,6 +17,7 @@ document.write(h);})();
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="수급 레이더">
+<meta name="robots" content="noindex,nofollow">
 <link rel="apple-touch-icon" href="icon-180-v2.png">
 <link rel="icon" type="image/png" href="icon-512-v2.png">
 <link rel="manifest" href="manifest.json">
@@ -158,8 +159,8 @@ td .cp{display:block;font-size:11px;font-weight:600}
 .note{margin:22px 4px 0;font-size:12px;color:var(--sub);line-height:1.65}
 .warn{margin-top:12px;background:#fff6e5;border-radius:12px;padding:10px 14px;font-size:13px;color:#7a5200;line-height:1.5}
 @media (prefers-color-scheme: dark){.warn{background:#3a2e12;color:#f3d48a}}
-.demo{background:var(--ink);color:var(--bg);text-align:center;font-size:12.5px;padding:6px;padding-top:calc(6px + env(safe-area-inset-top))}
-.demo + .top{padding-top:8px}
+.ak-err{background:#c8262c;color:#fff;font-size:12.5px;line-height:1.4;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;overflow-wrap:anywhere}
+.ak-err + .top{padding-top:8px}
 
 /* 시트 */
 .dim{position:fixed;inset:0;z-index:9;background:rgba(5,7,12,.45);opacity:0;pointer-events:none;transition:opacity .2s}
@@ -253,7 +254,6 @@ body.open,body.sdopen{overflow:hidden}
 </style>
 </head>
 <body>
-<div id="demoBar" class="demo" hidden>예시 데이터예요 — 실제 시세가 아니에요</div>
 
 <header class="top" id="top">
   <div class="bar">
@@ -320,7 +320,13 @@ body.open,body.sdopen{overflow:hidden}
 
 <script>
 /* ===== 설정 ===== */
-const BUILD = '1795802041';   // 배포 때 version.txt 와 같이 올림 (bump_version.py)
+/* 앱 오류를 맨 위 빨간 띠로 (다른 주소 스크립트의 'Script error.'는 줄 번호가 없어 무시) */
+addEventListener("error", e => {
+  if(!e.lineno) return;
+  let b = document.querySelector(".ak-err"); if(!b){ b = document.createElement("div"); b.className = "ak-err"; document.body.prepend(b); }
+  b.textContent = "앱 오류: "+(e.message||"알 수 없음")+" (줄 "+e.lineno+" · 버전 "+(typeof BUILD!=="undefined"?BUILD:"-")+")";
+});
+const BUILD = '1796284512';   // 배포 때 version.txt 와 같이 올림 (bump_version.py)
 const API_URL = "";
 const SNAPSHOT_URL = "https://raw.githubusercontent.com/friese8807/supply-radar/data/data.json";   // 5분 캐시
 const DETAIL_URL = "https://raw.githubusercontent.com/friese8807/supply-radar/detail/d/";   // 종목 상세(30분마다)
@@ -416,7 +422,6 @@ function signal(stock){
 
 /* ===== 그리기 ===== */
 function render(){
-  $("demoBar").hidden = !S.demo;
   const d = S.data;
   renderMarkets(d); renderIntra(d); renderMap(); renderChips(d); renderStock(d); renderTable(d);
   const errs = (d && d.errors) || [];

@@ -33,3 +33,7 @@ node tools/preview.cjs index.html --out /tmp/preview.html   # 아이폰 틀 · �
 
 자료 파일로 보기는 `--data 자료.json`(서버 응답 흉내), 시각 고정은 `--now 2026-12-03T07:40`. 미리보기 파일은 저장소 밖에 만든다.
 도구는 friese-mobile-webapp-kit 스킬의 `scripts/preview.cjs` 와 같다.
+
+## 관심종목 연속 순매수 알림
+
+데이터 서버(Code.gs)가 장 마감 뒤(15:31~16:30, 하루 한 번) 앱이 마지막으로 본 관심종목을 확인해, 외국인이나 기관이 오늘로 3거래일째 연속 순매수가 된 종목을 휴대폰 알림으로 보냅니다(이미 4일째 이상인 종목은 다시 알리지 않음). 일수는 `STREAK_N`. 시험: `node tests/streak.test.cjs`.
