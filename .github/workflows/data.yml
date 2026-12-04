@@ -69,6 +69,9 @@ jobs:
             last_detail=$(date +%s)
           }
           now=$(date +%s); deadline=$((now + 335*60))
+          # 미국 장(뉴욕 09:25~16:10, 평일) 동안은 기다리는 사이에도 5분마다 지도 갱신
+          us_open() { [ "$(TZ=America/New_York date +%u)" -le 5 ] && t=$((10#$(TZ=America/New_York date +%H%M))) && [ $t -ge 925 ] && [ $t -le 1610 ]; }
+          wait_until() { while [ "$(date +%s)" -lt "$1" ]; do us_open && fetch_once; l=$(( $1 - $(date +%s) )); [ $l -gt 300 ] && l=300; [ $l -gt 0 ] && sleep $l; done; }
           fetch_once   # 마감 뒤 확정치도 이걸로 갱신
           push_detail
           # 다음 장 시작(오늘 장중이면 지금)
@@ -83,7 +86,7 @@ jobs:
           [ "$stop" -gt "$deadline" ] && stop=$deadline
           echo "다음 장: $day, 시작 $(K -d @$start +%T), 끝 $(K -d @$stop +%T)"
           if [ "$start" -lt "$deadline" ]; then
-            [ "$start" -gt "$(date +%s)" ] && sleep $((start - $(date +%s)))
+            wait_until "$start"
             while [ "$(date +%s)" -lt "$stop" ]; do
               fetch_once
               [ $(( $(date +%s) - last_detail )) -ge 1800 ] && push_detail   # 장중 30분마다
@@ -92,6 +95,6 @@ jobs:
             fetch_once
             push_detail   # 마감 뒤 한 번 더
           else
-            sleep $((deadline - $(date +%s)))
+            wait_until "$deadline"
           fi
           gh workflow run data.yml -R "$REPO" --ref main && echo "다음 실행을 걸었습니다"

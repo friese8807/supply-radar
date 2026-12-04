@@ -84,6 +84,27 @@ async function marketMap(secs) {
   return out;
 }
 
+/** 미국(나스닥·뉴욕) 시가총액 상위 300종목. 항목 = [로이터코드, 한글이름, 시총(억원), 등락률, 현재가(달러), 업종, 거래대금(백만원), 티커]
+ *  업종은 TRBC 업종 코드 앞 두 자리(경제 부문)로 묶음. 원화 금액은 네이버가 주는 '○조 ○억원' 글을 숫자로. */
+const US_SEC = { '50': '에너지', '51': '소재', '52': '산업재', '53': '경기소비재', '54': '필수소비재', '55': '금융', '56': '헬스케어', '57': '기술', '58': '통신', '59': '유틸리티', '60': '부동산' };
+const krwEok = s => { if (!s) return null; const j = /([\d,]+)조/.exec(s), e = /([\d,]+)억/.exec(s); const v = (j ? num(j[1]) * 1e4 : 0) + (e ? num(e[1]) : 0); return v || null; };
+async function usMap() {
+  const pages = await Promise.all(['NASDAQ', 'NYSE'].flatMap(ex => [1, 2, 3].map(p => get('https://api.stock.naver.com/stock/exchange/' + ex + '/marketValue?page=' + p + '&pageSize=100'))));
+  const list = [], seen = {}; let status = '', at = '';
+  pages.forEach(j => ((j && j.stocks) || []).forEach(x => {
+    if (x.stockEndType !== 'stock' || !x.reutersCode || seen[x.reutersCode]) return;
+    const m = krwEok(x.marketValueKrwHangeul); if (!m) return;
+    seen[x.reutersCode] = 1;
+    const code = String((x.industryCodeType && x.industryCodeType.code) || '');
+    const t = krwEok(x.accumulatedTradingValueKrwHangeul);
+    list.push([x.reutersCode, x.stockName, m, num(x.fluctuationsRatio) || 0, num(x.closePrice), US_SEC[code.slice(0, 2)] || '기타', t == null ? null : t * 100, x.symbolCode || x.reutersCode]);
+    if (!status || x.marketStatus === 'OPEN') status = x.marketStatus || status;
+    if (x.localTradedAt > at) at = x.localTradedAt;
+  }));
+  if (!list.length) return null;
+  return { list: list.sort((a, b) => b[2] - a[2]).slice(0, 300), status, date: at.slice(0, 10).replace(/-/g, '') };
+}
+
 if (require.main === module) (async () => {
   const prev = readPrev(process.argv[3] || '');
   const hhmm = new Date(Date.now() + 9 * 3600e3).toISOString().slice(11, 16);
@@ -123,6 +144,9 @@ if (require.main === module) (async () => {
     const mm = await marketMap(secs);
     const pm = readPrev(path.join(dir, 'prevmap.json'));
     const map = { ts: new Date().toISOString(), date: (markets.find(x => x.flow && x.flow.date) || {flow:{}}).flow.date || '', status: (markets[0] && markets[0].status) || '', markets: Object.assign({}, pm && pm.markets, mm) };
+    let um = null; try { um = await usMap(); } catch (e) { console.error('미국 지도 실패', String(e)); }
+    if (um) { map.markets.US = um.list; map.us = { ts: map.ts, status: um.status, date: um.date }; } else if (pm && pm.us) map.us = pm.us;   // 실패하면 지난 미국 지도 유지
+    if (um && !Object.keys(mm).length) mm.US = um.list;
     if (secs) fs.writeFileSync(path.join(process.argv[2] || 'out', 'sectors.json'), JSON.stringify(secs));
     if (Object.keys(mm).length) fs.writeFileSync(path.join(process.argv[2] || 'out', 'map.json'), JSON.stringify(map));
     console.log('map', Object.entries(mm).map(([k, v]) => k + ':' + v.length).join(' '));
@@ -130,4 +154,4 @@ if (require.main === module) (async () => {
   console.log('markets', markets.map(x => x.code + ':' + JSON.stringify(x.flow)).join(' '), '| stocks', stocks.length, '| errors', errors.length);
 })();
 
-module.exports = { intraday, marketMap, sectorMap };
+module.exports = { intraday, marketMap, sectorMap, usMap, krwEok };
