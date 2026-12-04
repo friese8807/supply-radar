@@ -1,0 +1,4 @@
+const fs=require('fs');const H={'User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)','Referer':'https://m.stock.naver.com/'};
+const U=['https://api.stock.naver.com/stock/exchange/NASDAQ/marketValue?page=1&pageSize=3','https://api.stock.naver.com/stock/exchange/NYSE/marketValue?page=1&pageSize=3',
+'https://m.stock.naver.com/api/stocks/marketValue/NASDAQ?page=1&pageSize=3','https://api.stock.naver.com/stock/NVDA.O/basic','https://api.stock.naver.com/index/.INX/basic','https://api.stock.naver.com/stock/exchange/NASDAQ/up?page=1&pageSize=2','https://api.stock.naver.com/stock/NVDA.O/integration'];
+(async()=>{fs.mkdirSync('us',{recursive:true});let i=0;for(const u of U){try{const r=await fetch(u,{headers:H});const t=await r.text();fs.writeFileSync('us/'+(i++)+'.txt',u+'\n'+r.status+'\n'+t.slice(0,6000));}catch(e){fs.writeFileSync('us/'+(i++)+'.txt',u+'\nERR '+e)}}})();
