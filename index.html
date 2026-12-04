@@ -253,6 +253,10 @@ body.open,body.sdopen{overflow:hidden}
 .sd-empty{color:var(--sub);font-size:13.5px;text-align:center;padding:24px 8px;word-break:keep-all;text-wrap:balance}
 .sd-tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:11.5px;border-radius:8px;padding:3px 7px;white-space:nowrap;transform:translateX(-50%);font-variant-numeric:tabular-nums}
 .sd-cw{position:relative}
+.cmp{padding:12px 14px}.cmp .sd-tabs{margin:0 0 10px}
+.cp-h{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;font-size:13px;margin:6px 0 4px}.cp-h i{width:10px;height:10px;border-radius:3px;align-self:center}.cp-h b{font-size:14px}.cp-h span{font-weight:700}.cp-h small{font-size:12px;font-weight:650}
+.cp-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cp-two .cp-h{gap:2px 6px}
+.cp-foot{text-align:center;font-size:11.5px;color:var(--faint);margin-top:6px;min-height:16px}
 </style>
 </head>
 <body>
@@ -270,6 +274,10 @@ body.open,body.sdopen{overflow:hidden}
     <div class="sec-h"><h2>시장 수급</h2><small id="mkDate"></small></div>
     <div class="mkts" id="mkts"></div>
     <div class="card intra" id="intra"></div>
+  </section>
+  <section class="sec" id="cmpSec">
+    <div class="sec-h"><h2>삼성전자 · SK하이닉스</h2><small>차트 함께 보기</small></div>
+    <div class="card cmp" id="cmp"></div>
   </section>
   <section class="sec" id="tmSec">
     <div class="sec-h"><h2>시장 지도</h2><small id="tmDate"></small></div>
@@ -426,7 +434,7 @@ function signal(stock){
 /* ===== 그리기 ===== */
 function render(){
   const d = S.data;
-  renderMarkets(d); renderIntra(d); renderMap(); renderChips(d); renderStock(d); renderTable(d);
+  renderMarkets(d); renderIntra(d); renderCmp(); renderMap(); renderChips(d); renderStock(d); renderTable(d);
   const errs = (d && d.errors) || [];
   $("warn").hidden = !errs.length; if(errs.length) $("warn").textContent = errs.join(" · ");
   renderSheet();
@@ -698,6 +706,7 @@ async function loadMap(force){
     if(!r.ok) throw new Error("HTTP "+r.status);
     S.map = await r.json(); S.mapErr = false;
     if(SD.code) renderDetail();
+    renderCmp();
   }catch(e){ S.mapErr = true; }
   renderMap();
 }
@@ -884,6 +893,83 @@ function demoDetail(code){
     peer:[["000001","같은 업종 예시",1.23,52000]], ch1y};
 }
 
+/* ===== 삼성전자 · SK하이닉스 한 화면 비교 (시안 S.cmpV: A 위아래 · B 겹쳐 보기 · C 나란히) ===== */
+const CMP = [{c:"005930", n:"삼성전자", col:"#7c5cf0"}, {c:"000660", n:"SK하이닉스", col:"#f08c1e"}];
+const CP = {per:store.get("cmpPer","3M"), d:{}, at:0, i:null};
+async function loadCmp(force){
+  if(!force && Date.now()-CP.at < 300000) return; CP.at = Date.now();
+  await Promise.all(CMP.map(async s => {
+    if(S.demo){ CP.d[s.c] = SD.cache[s.c] || (SD.cache[s.c] = demoDetail(s.c)); return; }
+    try{ const r = await fetch(DETAIL_URL+s.c+".json?t="+Math.floor(Date.now()/300000), {cache:"no-store", ...TO(20000)}); if(r.ok){ CP.d[s.c] = SD.cache[s.c] = await r.json(); } }catch(e){}
+  }));
+  renderCmp();
+}
+/* 두 종목을 같은 날짜끼리 맞춘 점 목록 [{date, a:[종가,거래량], b:[…]}] — 오늘 값은 지도(1분마다)로 덮어씀 */
+function cmpPts(){
+  const A = CP.d[CMP[0].c], B = CP.d[CMP[1].c]; if(!A || !B || !(A.ch1y||[]).length || !(B.ch1y||[]).length) return null;
+  const bm = {}; B.ch1y.forEach(x => bm[x[0]] = x);
+  let pts = A.ch1y.filter(x => bm[x[0]]).map(x => ({date:x[0], a:x, b:bm[x[0]]}));
+  const n = {"1M":22, "3M":66, "1Y":999}[CP.per]; pts = pts.slice(-n);
+  const la = sdLive(CMP[0].c), lb = sdLive(CMP[1].c), last = pts[pts.length-1];
+  if(last && la && lb && la.p && lb.p){ last.a = [last.a[0], la.p, last.a[2]]; last.b = [last.b[0], lb.p, last.b[2]]; }
+  return pts;
+}
+function cmpHead(s, i, pts, k){
+  const L = sdLive(s.c), p0 = pts && pts[0][k][1], p = pts ? pts[i==null ? pts.length-1 : i][k][1] : L && L.p, ch = p0 ? (p/p0-1)*100 : null;
+  return '<div class="cp-h"><i style="background:'+s.col+'"></i><b>'+s.n+'</b><span class="num">'+sdWon(p)+'원</span>'
+    + (i==null && L ? '<small class="'+tone(L.r)+'">오늘 '+sdPct(L.r)+'</small>' : '')
+    + (ch!=null ? '<small class="'+tone(ch)+'">기간 '+sdPct(ch)+'</small>' : '')+'</div>';
+}
+function cmpLine(pts, k, W, H, col, scale){
+  const vs = pts.map(p => scale(p[k][1])), lo = Math.min(...vs), hi = Math.max(...vs), pad = (hi-lo)*.08 || 1;
+  const xs = i => 4 + i*(W-8)/Math.max(1, pts.length-1), ys = v => 6 + (1-(v-lo+pad)/(hi-lo+2*pad))*(H-12);
+  return {d: vs.map((v,i) => (i?"L":"M")+xs(i).toFixed(1)+" "+ys(v).toFixed(1)).join(""), xs, ys, vs, col};
+}
+function renderCmp(){
+  const box = $("cmp"); if(!box) return;
+  const tabs = '<div class="sd-tabs">'+[["1D","1일"],["1M","1개월"],["3M","3개월"],["1Y","1년"]].map(t => '<button data-cmpper="'+t[0]+'" class="'+(t[0]===CP.per?"on":"")+'">'+t[1]+'</button>').join("")+'</div>';
+  const V = S.cmpV || "A", pts = CP.per === "1D" ? null : cmpPts();
+  let body = "";
+  if(CP.per === "1D"){
+    const img = s => '<img class="sd-img" src="https://ssl.pstatic.net/imgfinance/chart/mobile/day/'+s.c+'_end.png?t='+Math.floor(Date.now()/60000)+'" alt="'+s.n+' 오늘 차트">';
+    body = V === "C" ? '<div class="cp-two">'+CMP.map(s => '<div>'+cmpHead(s, null, null, "a")+img(s)+'</div>').join("")+'</div>'
+      : CMP.map(s => cmpHead(s, null, null, "a")+img(s)).join('<div style="height:10px"></div>');
+  } else if(!pts){
+    body = '<div class="sd-empty">차트를 불러오는 중이에요…</div>';
+  } else if(V === "B"){
+    /* 겹쳐 보기: 기간 시작 = 0% 로 맞춘 등락률 두 줄 */
+    const W = 340, H = 190, all = pts.flatMap(p => [p.a[1]/pts[0].a[1]-1, p.b[1]/pts[0].b[1]-1]), lo = Math.min(0, ...all), hi = Math.max(0, ...all), pad = (hi-lo)*.08 || .01;
+    const xs = i => 4 + i*(W-8)/Math.max(1, pts.length-1), ys = v => 8 + (1-(v-lo+pad)/(hi-lo+2*pad))*(H-16);
+    const ln = (k, col) => '<path d="'+pts.map((p,i) => (i?"L":"M")+xs(i).toFixed(1)+" "+ys(p[k][1]/pts[0][k][1]-1).toFixed(1)).join("")+'" fill="none" stroke="'+col+'" stroke-width="2.2" stroke-linejoin="round"/>';
+    const i = CP.i;
+    body = CMP.map((s,j) => cmpHead(s, i, pts, j?"b":"a")).join("")
+      + '<svg viewBox="0 0 '+W+' '+H+'" class="sd-svg cp-svg" data-cmpn="'+pts.length+'"><line x1="0" x2="'+W+'" y1="'+ys(0).toFixed(1)+'" y2="'+ys(0).toFixed(1)+'" stroke="var(--faint)" stroke-dasharray="3 3"/>'
+      + '<text x="'+(W-4)+'" y="'+(ys(0)-4).toFixed(1)+'" font-size="10" fill="var(--faint)" text-anchor="end">기간 시작 0%</text>'
+      + ln("a", CMP[0].col) + ln("b", CMP[1].col)
+      + (i!=null ? '<line x1="'+xs(i)+'" x2="'+xs(i)+'" y1="0" y2="'+H+'" stroke="var(--sub)" stroke-dasharray="3 3"/>' : '')+'</svg>'
+      + '<div class="cp-foot">'+(i!=null ? sdD(pts[i].date)+' 기준' : sdD(pts[0].date)+' ~ '+sdD(pts[pts.length-1].date)+' · 누르거나 끌면 그날 값')+'</div>';
+  } else {
+    /* A 위아래 · C 나란히: 종목마다 가격 차트, 같은 날짜에 세로선 */
+    const two = V === "C", W = two ? 170 : 340, H = two ? 120 : 120, i = CP.i;
+    const one = (s, k) => { const g = cmpLine(pts, k, W, H, s.col, v => v);
+      return cmpHead(s, i, pts, k)+'<svg viewBox="0 0 '+W+' '+H+'" class="sd-svg cp-svg" data-cmpn="'+pts.length+'"><path d="'+g.d+'L'+g.xs(pts.length-1)+' '+H+'L4 '+H+'Z" fill="'+s.col+'" opacity=".12"/><path d="'+g.d+'" fill="none" stroke="'+s.col+'" stroke-width="2" stroke-linejoin="round"/>'
+        + (i!=null ? '<line x1="'+g.xs(i)+'" x2="'+g.xs(i)+'" y1="0" y2="'+H+'" stroke="var(--sub)" stroke-dasharray="3 3"/><circle cx="'+g.xs(i)+'" cy="'+g.ys(g.vs[i])+'" r="3.5" fill="'+s.col+'"/>' : '')+'</svg>'; };
+    body = (two ? '<div class="cp-two">'+CMP.map((s,j) => '<div>'+one(s, j?"b":"a")+'</div>').join("")+'</div>' : CMP.map((s,j) => one(s, j?"b":"a")).join('<div style="height:8px"></div>'))
+      + '<div class="cp-foot">'+(i!=null ? sdD(pts[i].date)+' 기준' : sdD(pts[0].date)+' ~ '+sdD(pts[pts.length-1].date)+' · 누르거나 끌면 같은 날 두 종목 값')+'</div>';
+  }
+  box.innerHTML = tabs + body;
+}
+/* 차트를 누르거나 끌면 같은 날짜를 두 종목에 함께 표시, 손을 떼면 원래대로 */
+(function(){
+  const at = e => { const svg = e.target.closest && e.target.closest(".cp-svg"); if(!svg) return; const t = e.touches ? e.touches[0] : e, r = svg.getBoundingClientRect(), n = +svg.dataset.cmpn;
+    const i = Math.max(0, Math.min(n-1, Math.round(((t.clientX-r.left)/r.width*(+svg.viewBox.baseVal.width)-4)/((+svg.viewBox.baseVal.width)-8)*(n-1)))); if(i !== CP.i){ CP.i = i; renderCmp(); } };
+  const box = $("cmp");
+  box.addEventListener("touchstart", at, {passive:true}); box.addEventListener("touchmove", e => { if(CP.i!=null) at(e); }, {passive:true}); box.addEventListener("mousemove", at);
+  const off = () => { if(CP.i!=null){ CP.i = null; renderCmp(); } };
+  box.addEventListener("touchend", off); box.addEventListener("mouseleave", off);
+  box.addEventListener("click", e => { const b = e.target.closest("[data-cmpper]"); if(b){ CP.per = b.dataset.cmpper; store.set("cmpPer", CP.per); CP.i = null; renderCmp(); } });
+})();
+
 /* ===== 데이터 ===== */
 async function api(params){
   const u = S.api + (S.api.includes("?")?"&":"?") + new URLSearchParams(params);
@@ -927,9 +1013,9 @@ function mergeIntra(m, o){
 
 async function load(){
   if(S.loading) return;
-  if(S.demo){ S.data = demoData(); S.lastOk = new Date(); setStatus("예시 화면"); loadMap(); render(); return; }
+  if(S.demo){ S.data = demoData(); S.lastOk = new Date(); setStatus("예시 화면"); loadMap(); loadCmp(true); render(); return; }
   S.loading = true; $("icoRefresh").classList.add("spin");
-  loadMap();
+  loadMap(); loadCmp();
   try{
     let j;
     if(S.api){
