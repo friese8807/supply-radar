@@ -63,7 +63,7 @@ async function sectorMap(prev, today) {
   return { date: today, sec };
 }
 
-/** 코스피·코스닥 시가총액 상위 종목. 항목 = [코드, 이름, 시총(억원), 등락률, 현재가, 업종] */
+/** 코스피·코스닥 시가총액 상위 종목. 항목 = [코드, 이름, 시총(억원), 등락률, 현재가, 업종, 거래대금(백만원)] */
 async function marketMap(secs) {
   const of = {};
   if (secs) Object.entries(secs.sec).forEach(([name, codes]) => codes.forEach(c => { of[c] = name; }));
@@ -74,7 +74,7 @@ async function marketMap(secs) {
     pages.forEach(j => ((j && j.stocks) || []).forEach(x => {
       if (x.stockEndType !== 'stock') return;
       const m = num(x.marketValue); if (!m) return;
-      list.push([x.itemCode, x.stockName, m, num(x.fluctuationsRatio) || 0, num(x.closePrice), of[x.itemCode] || null]);
+      list.push([x.itemCode, x.stockName, m, num(x.fluctuationsRatio) || 0, num(x.closePrice), of[x.itemCode] || null, num(x.accumulatedTradingValue)]);
     }));
     // 우선주는 본주의 업종을 따름 (삼성전자우 → 삼성전자)
     const byName = {}; list.forEach(a => { byName[a[1]] = a; });
