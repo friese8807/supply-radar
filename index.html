@@ -198,7 +198,7 @@ body.open,body.sdopen{overflow:hidden}
 .tm{position:relative}
 .pa{position:absolute;overflow:hidden;border-radius:12px;background:var(--bg)}
 .pt{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;text-align:center;overflow:hidden;line-height:1.2;padding:2px 3px;color:#fff;box-shadow:inset 0 0 0 .75px var(--bg)}
-.pt img{border-radius:28%;margin-bottom:5px;background:#fff;object-fit:cover}
+.pt img{border-radius:50%;margin-bottom:5px;object-fit:cover}   /* 네이버 로고는 동그란 그림(바깥 투명) → 흰 바탕·네모 테두리 없이 */
 .pt b{display:block;max-width:100%;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.03em}.pt i{font-style:normal;font-variant-numeric:tabular-nums;opacity:.95}
 .pt.on{box-shadow:inset 0 0 0 2.5px #fff}
 .tm-leg{display:flex;align-items:center;gap:6px;justify-content:center;font-size:11px;color:var(--sub);margin-top:8px}
@@ -206,7 +206,7 @@ body.open,body.sdopen{overflow:hidden}
 .tm-list{display:flex;flex-direction:column}
 .tm-row{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line);text-align:left;width:100%}
 .tm-row>i{width:22px;flex:none;font-style:normal;color:var(--faint);font-size:12.5px;text-align:center;font-variant-numeric:tabular-nums}
-.tm-lg{width:34px;height:34px;flex:none;border-radius:28%;background:var(--soft);overflow:hidden}.tm-lg img{width:100%;height:100%;display:block}
+.tm-lg{width:34px;height:34px;flex:none;border-radius:50%;background:var(--soft);overflow:hidden}.tm-lg img{width:100%;height:100%;display:block}
 .tm-nm{flex:1;min-width:0}.tm-nm b{display:block;font-size:15px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tm-nm small{color:var(--sub);font-size:12px}
 .tm-px{text-align:right;flex:none;font-variant-numeric:tabular-nums}.tm-px b{display:block;font-size:14.5px}.tm-px small{font-size:12.5px;font-weight:650}
 .tm-empty{padding:28px 10px;text-align:center;color:var(--sub);font-size:13.5px;word-break:keep-all;text-wrap:balance}
@@ -329,7 +329,7 @@ addEventListener("error", e => {
   let b = document.querySelector(".ak-err"); if(!b){ b = document.createElement("div"); b.className = "ak-err"; document.body.prepend(b); }
   b.textContent = "앱 오류: "+(e.message||"알 수 없음")+" (줄 "+e.lineno+" · 버전 "+(typeof BUILD!=="undefined"?BUILD:"-")+")";
 });
-const BUILD = '1796343034';   // 배포 때 version.txt 와 같이 올림 (bump_version.py)
+const BUILD = '1796343312';   // 배포 때 version.txt 와 같이 올림 (bump_version.py)
 const API_URL = "";
 const SNAPSHOT_URL = "https://raw.githubusercontent.com/friese8807/supply-radar/data/data.json";   // 5분 캐시
 const DETAIL_URL = "https://raw.githubusercontent.com/friese8807/supply-radar/detail/d/";   // 종목 상세(30분마다)
