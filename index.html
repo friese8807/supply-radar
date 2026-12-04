@@ -253,7 +253,7 @@ body.open,body.sdopen{overflow:hidden}
 .sd-empty{color:var(--sub);font-size:13.5px;text-align:center;padding:24px 8px;word-break:keep-all;text-wrap:balance}
 .sd-tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:11.5px;border-radius:8px;padding:3px 7px;white-space:nowrap;transform:translateX(-50%);font-variant-numeric:tabular-nums}
 .sd-cw{position:relative}
-.cmp{padding:12px 14px}.cmp .sd-tabs{margin:0 0 10px}
+.cmp{padding:12px 14px}.cmp .sd-tabs{margin:0 0 10px}.cp-chips{margin:0 -14px 10px;padding:2px 14px 4px}.cp-chips .chip{padding:6px 12px;font-size:13.5px}
 .cp-h{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;font-size:13px;margin:6px 0 4px}.cp-h i{width:10px;height:10px;border-radius:3px;align-self:center}.cp-h b{font-size:14px}.cp-h span{font-weight:700}.cp-h small{font-size:12px;font-weight:650}
 .cp-foot{text-align:center;font-size:11.5px;color:var(--faint);margin-top:6px;min-height:16px}
 </style>
@@ -275,7 +275,7 @@ body.open,body.sdopen{overflow:hidden}
     <div class="card intra" id="intra"></div>
   </section>
   <section class="sec" id="cmpSec">
-    <div class="sec-h"><h2>삼성전자 · SK하이닉스</h2><small>차트 함께 보기</small></div>
+    <div class="sec-h"><h2>관심종목 비교</h2><small>차트 함께 보기 · 최대 5개</small></div>
     <div class="card cmp" id="cmp"></div>
   </section>
   <section class="sec" id="tmSec">
@@ -336,7 +336,7 @@ addEventListener("error", e => {
   let b = document.querySelector(".ak-err"); if(!b){ b = document.createElement("div"); b.className = "ak-err"; document.body.prepend(b); }
   b.textContent = "앱 오류: "+(e.message||"알 수 없음")+" (줄 "+e.lineno+" · 버전 "+(typeof BUILD!=="undefined"?BUILD:"-")+")";
 });
-const BUILD = '1796343779';   // 배포 때 version.txt 와 같이 올림 (bump_version.py)
+const BUILD = '1796343906';   // 배포 때 version.txt 와 같이 올림 (bump_version.py)
 const API_URL = "";
 const SNAPSHOT_URL = "https://raw.githubusercontent.com/friese8807/supply-radar/data/data.json";   // 5분 캐시
 const DETAIL_URL = "https://raw.githubusercontent.com/friese8807/supply-radar/detail/d/";   // 종목 상세(30분마다)
@@ -892,58 +892,69 @@ function demoDetail(code){
     peer:[["000001","같은 업종 예시",1.23,52000]], ch1y};
 }
 
-/* ===== 삼성전자 · SK하이닉스 한 화면 비교 (겹쳐 보기: 기간 시작 = 0% 로 맞춘 두 줄) ===== */
-const CMP = [{c:"005930", n:"삼성전자", col:"#7c5cf0"}, {c:"000660", n:"SK하이닉스", col:"#f08c1e"}];
-const CP = {per:store.get("cmpPer","3M"), d:{}, at:0, i:null};
+/* ===== 관심종목 비교 (겹쳐 보기: 기간 시작 = 0% 로 맞춘 선, 관심종목 칩으로 최대 5개 고르기) ===== */
+const CMP_COL = ["#7c5cf0","#f08c1e","#12a67a","#e0569b","#2f9bd6"], CMP_MAX = 5;
+const CP = {per:store.get("cmpPer","3M"), sel:store.get("cmpSel",["005930","000660"]), d:{}, at:0, i:null, miss:{}};
+/* 고른 종목(관심종목에 있는 것만, 순서는 고른 순서) — 비면 관심종목 앞 두 개 */
+function cmpSel(){
+  let s = CP.sel.filter(c => S.watch.some(w => w.code===c)).slice(0, CMP_MAX);
+  if(!s.length) s = S.watch.slice(0, 2).map(w => w.code);
+  return s.map((c,i) => { const w = S.watch.find(x => x.code===c) || {}; return {c, n:w.name || (sdLive(c)||{}).n || c, col:CMP_COL[i]}; });
+}
 async function loadCmp(force){
-  if(!force && Date.now()-CP.at < 300000) return; CP.at = Date.now();
-  await Promise.all(CMP.map(async s => {
+  const stale = force || Date.now()-CP.at >= 300000; if(stale) CP.at = Date.now();
+  const need = cmpSel().filter(s => stale || !CP.d[s.c]); if(!need.length) return;
+  await Promise.all(need.map(async s => {
     if(S.demo){ CP.d[s.c] = SD.cache[s.c] || (SD.cache[s.c] = demoDetail(s.c)); return; }
-    try{ const r = await fetch(DETAIL_URL+s.c+".json?t="+Math.floor(Date.now()/300000), {cache:"no-store", ...TO(20000)}); if(r.ok){ CP.d[s.c] = SD.cache[s.c] = await r.json(); } }catch(e){}
+    try{ const r = await fetch(DETAIL_URL+s.c+".json?t="+Math.floor(Date.now()/300000), {cache:"no-store", ...TO(20000)});
+      if(r.ok){ CP.d[s.c] = SD.cache[s.c] = await r.json(); delete CP.miss[s.c]; } else if(r.status===404) CP.miss[s.c] = 1; }catch(e){}
   }));
   renderCmp();
 }
-/* 두 종목을 같은 날짜끼리 맞춘 점 목록 [{date, a:[종가,거래량], b:[…]}] — 오늘 값은 지도(1분마다)로 덮어씀 */
-function cmpPts(){
-  const A = CP.d[CMP[0].c], B = CP.d[CMP[1].c]; if(!A || !B || !(A.ch1y||[]).length || !(B.ch1y||[]).length) return null;
-  const bm = {}; B.ch1y.forEach(x => bm[x[0]] = x);
-  let pts = A.ch1y.filter(x => bm[x[0]]).map(x => ({date:x[0], a:x, b:bm[x[0]]}));
-  const n = {"1M":22, "3M":66, "1Y":999}[CP.per]; pts = pts.slice(-n);
-  const la = sdLive(CMP[0].c), lb = sdLive(CMP[1].c), last = pts[pts.length-1];
-  if(last && la && lb && la.p && lb.p){ last.a = [last.a[0], la.p, last.a[2]]; last.b = [last.b[0], lb.p, last.b[2]]; }
-  return pts;
+/* 고른 종목을 같은 날짜끼리 맞춘 점 목록 [{date, v:{코드:종가}}] — 오늘 값은 지도(1분마다)로 덮어씀 */
+function cmpPts(sel){
+  const ok = sel.filter(s => CP.d[s.c] && (CP.d[s.c].ch1y||[]).length); if(!ok.length) return null;
+  const maps = ok.map(s => { const m = {}; CP.d[s.c].ch1y.forEach(x => m[x[0]] = x[1]); return m; });
+  let pts = CP.d[ok[0].c].ch1y.filter(x => maps.every(m => m[x[0]] != null)).map(x => ({date:x[0], v:Object.fromEntries(ok.map((s,j) => [s.c, maps[j][x[0]]]))}));
+  pts = pts.slice(-({"1M":22, "3M":66, "1Y":999}[CP.per]));
+  const last = pts[pts.length-1];
+  if(last) ok.forEach(s => { const L = sdLive(s.c); if(L && L.p) last.v[s.c] = L.p; });
+  return pts.length > 1 ? pts : null;
 }
-function cmpHead(s, i, pts, k){
-  const L = sdLive(s.c), p0 = pts && pts[0][k][1], p = pts ? pts[i==null ? pts.length-1 : i][k][1] : L && L.p, ch = p0 ? (p/p0-1)*100 : null;
-  return '<div class="cp-h"><i style="background:'+s.col+'"></i><b>'+s.n+'</b><span class="num">'+sdWon(p)+'원</span>'
+function cmpHead(s, i, pts){
+  const L = sdLive(s.c), has = pts && pts[0].v[s.c] != null, p0 = has && pts[0].v[s.c], p = has ? pts[i==null ? pts.length-1 : i].v[s.c] : L && L.p, ch = has ? (p/p0-1)*100 : null;
+  return '<div class="cp-h"><i style="background:'+s.col+'"></i><b>'+esc(s.n)+'</b>'+(p!=null ? '<span class="num">'+sdWon(p)+'원</span>' : '')
     + (i==null && L ? '<small class="'+tone(L.r)+'">오늘 '+sdPct(L.r)+'</small>' : '')
-    + (ch!=null ? '<small class="'+tone(ch)+'">기간 '+sdPct(ch)+'</small>' : '')+'</div>';
+    + (ch!=null ? '<small class="'+tone(ch)+'">기간 '+sdPct(ch)+'</small>' : CP.miss[s.c] ? '<small class="z">차트 자료 없음</small>' : '')+'</div>';
 }
 function renderCmp(){
   const box = $("cmp"); if(!box) return;
+  const sel = cmpSel(), on = new Set(sel.map(s => s.c));
+  const chips = '<div class="chips cp-chips">'+S.watch.map(w => { const k = sel.findIndex(s => s.c===w.code);
+    return '<button class="chip'+(k>=0?" on":"")+'" data-cmpc="'+esc(w.code)+'"'+(k>=0?' style="background:'+CMP_COL[k]+';border-color:'+CMP_COL[k]+';color:#fff"':'')+'>'+esc(w.name||w.code)+'</button>'; }).join("")+'</div>';
   const tabs = '<div class="sd-tabs">'+[["1D","1일"],["1M","1개월"],["3M","3개월"],["1Y","1년"]].map(t => '<button data-cmpper="'+t[0]+'" class="'+(t[0]===CP.per?"on":"")+'">'+t[1]+'</button>').join("")+'</div>';
-  const pts = CP.per === "1D" ? null : cmpPts();
+  const pts = CP.per === "1D" ? null : cmpPts(sel);
   let body = "";
   if(CP.per === "1D"){
-    const img = s => '<img class="sd-img" src="https://ssl.pstatic.net/imgfinance/chart/mobile/day/'+s.c+'_end.png?t='+Math.floor(Date.now()/60000)+'" alt="'+s.n+' 오늘 차트">';
-    body = CMP.map(s => cmpHead(s, null, null, "a")+img(s)).join('<div style="height:10px"></div>');
+    const img = s => '<img class="sd-img" src="https://ssl.pstatic.net/imgfinance/chart/mobile/day/'+s.c+'_end.png?t='+Math.floor(Date.now()/60000)+'" alt="'+esc(s.n)+' 오늘 차트">';
+    body = sel.map(s => cmpHead(s, null, null)+img(s)).join('<div style="height:10px"></div>');
   } else if(!pts){
-    body = '<div class="sd-empty">차트를 불러오는 중이에요…</div>';
+    body = sel.map(s => cmpHead(s, null, null)).join("") + '<div class="sd-empty">'+(sel.every(s => CP.miss[s.c]) ? "고른 종목의 차트 자료가 아직 없어요" : "차트를 불러오는 중이에요…")+'</div>';
   } else {
-    const W = 340, H = 190, all = pts.flatMap(p => [p.a[1]/pts[0].a[1]-1, p.b[1]/pts[0].b[1]-1]), lo = Math.min(0, ...all), hi = Math.max(0, ...all), pad = (hi-lo)*.08 || .01;
+    const W = 340, H = 200, codes = sel.filter(s => pts[0].v[s.c] != null);
+    const all = pts.flatMap(p => codes.map(s => p.v[s.c]/pts[0].v[s.c]-1)), lo = Math.min(0, ...all), hi = Math.max(0, ...all), pad = (hi-lo)*.08 || .01;
     const xs = i => 4 + i*(W-8)/Math.max(1, pts.length-1), ys = v => 8 + (1-(v-lo+pad)/(hi-lo+2*pad))*(H-16);
-    const ln = (k, col) => '<path d="'+pts.map((p,i) => (i?"L":"M")+xs(i).toFixed(1)+" "+ys(p[k][1]/pts[0][k][1]-1).toFixed(1)).join("")+'" fill="none" stroke="'+col+'" stroke-width="2.2" stroke-linejoin="round"/>';
     const i = CP.i;
-    body = CMP.map((s,j) => cmpHead(s, i, pts, j?"b":"a")).join("")
+    body = sel.map(s => cmpHead(s, i, pts)).join("")
       + '<svg viewBox="0 0 '+W+' '+H+'" class="sd-svg cp-svg" data-cmpn="'+pts.length+'"><line x1="0" x2="'+W+'" y1="'+ys(0).toFixed(1)+'" y2="'+ys(0).toFixed(1)+'" stroke="var(--faint)" stroke-dasharray="3 3"/>'
       + '<text x="'+(W-4)+'" y="'+(ys(0)-4).toFixed(1)+'" font-size="10" fill="var(--faint)" text-anchor="end">기간 시작 0%</text>'
-      + ln("a", CMP[0].col) + ln("b", CMP[1].col)
-      + (i!=null ? '<line x1="'+xs(i)+'" x2="'+xs(i)+'" y1="0" y2="'+H+'" stroke="var(--sub)" stroke-dasharray="3 3"/>' : '')+'</svg>'
+      + codes.map(s => '<path d="'+pts.map((p,k) => (k?"L":"M")+xs(k).toFixed(1)+" "+ys(p.v[s.c]/pts[0].v[s.c]-1).toFixed(1)).join("")+'" fill="none" stroke="'+s.col+'" stroke-width="2.2" stroke-linejoin="round"/>').join("")
+      + (i!=null ? '<line x1="'+xs(i)+'" x2="'+xs(i)+'" y1="0" y2="'+H+'" stroke="var(--sub)" stroke-dasharray="3 3"/>' + codes.map(s => '<circle cx="'+xs(i).toFixed(1)+'" cy="'+ys(pts[i].v[s.c]/pts[0].v[s.c]-1).toFixed(1)+'" r="3.5" fill="'+s.col+'"/>').join("") : '')+'</svg>'
       + '<div class="cp-foot">'+(i!=null ? sdD(pts[i].date)+' 기준' : sdD(pts[0].date)+' ~ '+sdD(pts[pts.length-1].date)+' · 누르거나 끌면 그날 값')+'</div>';
   }
-  box.innerHTML = tabs + body;
+  box.innerHTML = chips + tabs + body;
 }
-/* 차트를 누르거나 끌면 같은 날짜를 두 종목에 함께 표시, 손을 떼면 원래대로 */
+/* 차트를 누르거나 끌면 같은 날짜를 고른 종목 모두에 표시, 손을 떼면 원래대로 */
 (function(){
   const at = e => { const svg = e.target.closest && e.target.closest(".cp-svg"); if(!svg) return; const t = e.touches ? e.touches[0] : e, r = svg.getBoundingClientRect(), n = +svg.dataset.cmpn;
     const i = Math.max(0, Math.min(n-1, Math.round(((t.clientX-r.left)/r.width*(+svg.viewBox.baseVal.width)-4)/((+svg.viewBox.baseVal.width)-8)*(n-1)))); if(i !== CP.i){ CP.i = i; renderCmp(); } };
@@ -951,7 +962,14 @@ function renderCmp(){
   box.addEventListener("touchstart", at, {passive:true}); box.addEventListener("touchmove", e => { if(CP.i!=null) at(e); }, {passive:true}); box.addEventListener("mousemove", at);
   const off = () => { if(CP.i!=null){ CP.i = null; renderCmp(); } };
   box.addEventListener("touchend", off); box.addEventListener("mouseleave", off);
-  box.addEventListener("click", e => { const b = e.target.closest("[data-cmpper]"); if(b){ CP.per = b.dataset.cmpper; store.set("cmpPer", CP.per); CP.i = null; renderCmp(); } });
+  box.addEventListener("click", e => {
+    const b = e.target.closest("[data-cmpper]"); if(b){ CP.per = b.dataset.cmpper; store.set("cmpPer", CP.per); CP.i = null; renderCmp(); return; }
+    const c = e.target.closest("[data-cmpc]"); if(!c) return;
+    const cur = cmpSel().map(s => s.c), k = cur.indexOf(c.dataset.cmpc);
+    if(k >= 0){ if(cur.length > 1) cur.splice(k, 1); } else if(cur.length < CMP_MAX) cur.push(c.dataset.cmpc); else return toastCmp();
+    CP.sel = cur; store.set("cmpSel", cur); CP.i = null; renderCmp(); loadCmp();
+  });
+  function toastCmp(){ const f = box.querySelector(".cp-foot") || box.lastElementChild; if(f) f.textContent = "한 번에 "+CMP_MAX+"개까지 비교할 수 있어요"; }
 })();
 
 /* ===== 데이터 ===== */
