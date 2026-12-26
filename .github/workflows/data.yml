@@ -1,6 +1,7 @@
 name: 수급 레이더 데이터
 
 # 장중(평일 08:50~15:45)에는 1분마다 수급을 받아 data 브랜치에 올립니다.
+# NAS(nas/run.cjs)가 자료를 올리고 있으면 바로 끝내고 쉽니다. NAS 가 25분 넘게 조용하면 아래 예약 실행이 이어받습니다.
 # 실행이 끝날 때마다 다음 실행을 스스로 걸어 계속 이어집니다. 아래 예약은 이어짐이 끊겼을 때 다시 살리는 예비용입니다.
 on:
   schedule:
@@ -47,6 +48,14 @@ jobs:
           # GitHub 예약 실행은 몇 시간씩 늦거나 빠지는 날이 많아서, 실행 하나가 끝날 때 다음 실행을 직접 걸어
           # 쉬지 않고 이어지게 합니다. 장이 없을 때는 다음 평일 08:50까지 기다리기만 합니다(공개 저장소라 무료).
           K() { TZ=Asia/Seoul date "$@"; }
+          # NAS 가 살아 있으면 다음 실행도 걸지 않고 끝낸다 (data 브랜치의 마지막 커밋이 NAS 것이고 25분 안이면)
+          yield_to_nas() {
+            git fetch -q --depth 1 origin data 2>/dev/null || return 0
+            [ "$(git log -1 --format=%an FETCH_HEAD)" = "supply-radar-nas" ] || return 0
+            [ $(( $(date +%s) - $(git log -1 --format=%ct FETCH_HEAD) )) -lt 1500 ] || return 0
+            echo "::notice::NAS 가 자료를 올리고 있어 쉽니다"; exit 0
+          }
+          yield_to_nas
           mkdir -p out
           fetch_once() {
             if node fetch.cjs out prev.json; then
@@ -71,7 +80,7 @@ jobs:
           now=$(date +%s); deadline=$((now + 335*60))
           # 미국 장(뉴욕 09:25~16:10, 평일) 동안은 기다리는 사이에도 5분마다 지도 갱신
           us_open() { [ "$(TZ=America/New_York date +%u)" -le 5 ] && t=$((10#$(TZ=America/New_York date +%H%M))) && [ $t -ge 925 ] && [ $t -le 1610 ]; }
-          wait_until() { while [ "$(date +%s)" -lt "$1" ]; do us_open && fetch_once; l=$(( $1 - $(date +%s) )); [ $l -gt 300 ] && l=300; [ $l -gt 0 ] && sleep $l; done; }
+          wait_until() { while [ "$(date +%s)" -lt "$1" ]; do yield_to_nas; us_open && fetch_once; l=$(( $1 - $(date +%s) )); [ $l -gt 300 ] && l=300; [ $l -gt 0 ] && sleep $l; done; }
           fetch_once   # 마감 뒤 확정치도 이걸로 갱신
           push_detail
           # 다음 장 시작(오늘 장중이면 지금)
@@ -88,6 +97,7 @@ jobs:
           if [ "$start" -lt "$deadline" ]; then
             wait_until "$start"
             while [ "$(date +%s)" -lt "$stop" ]; do
+              yield_to_nas
               fetch_once
               [ $(( $(date +%s) - last_detail )) -ge 1800 ] && push_detail   # 장중 30분마다
               sleep 55

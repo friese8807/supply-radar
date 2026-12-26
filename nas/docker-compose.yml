@@ -1,0 +1,17 @@
+services:
+  supply-radar:
+    image: node:22-bookworm   # git 이 들어 있는 이미지 (slim·alpine 에는 없음)
+    container_name: supply-radar
+    command: ["node", "/app/run.cjs"]
+    init: true
+    restart: unless-stopped
+    env_file: nas.env
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - ./:/app:ro
+      - ./data:/data
+    mem_limit: 768m
+    logging:
+      driver: json-file
+      options: { max-size: "1m", max-file: "3" }

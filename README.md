@@ -11,6 +11,7 @@
 | `widget-core.js` | 위젯 본체 — 로더가 실행될 때마다 새로 받아 씀 (작은·중간·큰·잠금 화면) |
 | `fetch.cjs`, `watchlist.json` | GitHub Actions가 장중 1분마다 `data` 브랜치의 `data.json`(수급)·`map.json`(시장 지도)을 갱신, 업종 목록 `sectors.json`은 하루 한 번 |
 | `detail.cjs` | 시장 지도 종목의 상세 자료(지표·1년 차트·실적·수급·리포트·뉴스·동종업계)를 `detail` 브랜치 `d/코드.json`으로 — 장중 30분마다·마감 뒤 |
+| `nas/` | 위 두 가지를 NAS에서 대신 하는 Docker 구성 (NAS가 멈추면 GitHub Actions가 이어받음) |
 | `Code.gs` | (선택) Apps Script 데이터 서버 — 연결하면 모든 종목, 15초 간격 |
 
 - 기본 동작: 서버 주소 없이 `watchlist.json`의 종목(삼성전자, SK하이닉스)과 코스피·코스닥을 약 5분 간격으로 표시합니다.
@@ -20,6 +21,21 @@
 - 지도 상자를 누르면 종목 상세가 열립니다: 시세·차트(1일·1개월·3개월·1년), 지표·수급·실적·뉴스·업종 탭.
 - 시장 전체 수급은 장중 값, 종목별 수급은 거래일 단위 집계입니다. 금액은 수량 × 종가 추정치입니다.
 - 데이터 출처: 네이버 증권. 투자 판단의 참고용입니다.
+
+## NAS에서 수집하기
+
+GitHub Actions 대신 NAS가 자료를 받아 같은 `data`·`detail` 브랜치에 올립니다. 앱 주소와 사용법은 그대로입니다.
+
+1. NAS의 `docker/supply-radar` 폴더에 `nas/`의 파일을 넣고 빈 `data` 폴더를 만듭니다.
+2. GitHub → Settings → Developer settings → **Fine-grained tokens**: 저장소는 `supply-radar` 하나만, 권한은 **Contents: Read and write**만.
+3. `nas.env.example`을 `nas.env`로 복사해 `GH_TOKEN`을 채웁니다.
+4. Container Manager → 프로젝트 → 생성 → 그 폴더 선택. SSH는 `docker compose up -d`.
+5. 로그에 `자료 올림`과 `종목 상세 ○○개 올림`이 나오면 끝입니다.
+
+- 받는 간격은 GitHub Actions와 같습니다: 한국 장중 1분, 미국 장중 5분, 종목 상세 30분, 마감 뒤 확정치.
+- NAS가 올리는 동안 GitHub Actions는 켜졌다가 바로 끝납니다. NAS가 25분 넘게 멈추면 다음 예약 실행부터 GitHub가 이어받고, NAS가 돌아오면 다시 쉽니다. 예약은 한국 평일 낮과 저녁에만 있어, 밤에 멈추면 다음 날 아침에 이어받습니다.
+- `watchlist.json`이나 수집 코드를 GitHub에서 고치면 한 시간 안에 NAS에도 반영됩니다. `nas/run.cjs`를 고쳤을 때만 NAS에 다시 올립니다.
+- 토큰이 만료되면 로그에 `올리기` 실패가 나옵니다. `nas.env`를 고치고 프로젝트를 다시 만듭니다(재시작만으로는 새 값이 안 들어감).
 
 ## 새 버전 반영
 
